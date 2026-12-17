@@ -5,11 +5,14 @@ import express from "express";
 import authRoute from "./routes/auth.route.js";
 import checkoutRoute from "./routes/checkout.route.js";
 import pizzaRoute from "./routes/pizza.route.js";
+import beverageRoute from "./routes/beverage.route.js";
+
 
 const app = express();
 
 app.use(express.json());
 app.use(cors());
+app.use("/api/beverages", beverageRoute);
 
 app.use("/api/auth", authRoute);
 app.use("/api/pizzas", pizzaRoute);

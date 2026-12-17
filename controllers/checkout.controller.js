@@ -12,11 +12,12 @@ const create = async (req, res) => {
       });
     }
 
-    // 2. Validar identificadores y cantidades.
+    // 2. Validar identificadores, tipos y cantidades.
     const validItems = items.every(
       (item) =>
         typeof item.id === "string" &&
         item.id.trim() !== "" &&
+        ["pizza", "beverage"].includes(item.type) &&
         Number.isInteger(item.quantity) &&
         item.quantity > 0 &&
         item.quantity <= 50
@@ -28,10 +29,12 @@ const create = async (req, res) => {
       });
     }
 
-    // 3. Evitar productos duplicados en el carrito.
-    const ids = items.map((item) => item.id);
+    // 3. Evitar productos duplicados.
+    const productKeys = items.map(
+      (item) => `${item.type}:${item.id}`
+    );
 
-    if (new Set(ids).size !== ids.length) {
+    if (new Set(productKeys).size !== productKeys.length) {
       return res.status(400).json({
         error: "Duplicate products are not allowed",
       });
@@ -50,9 +53,9 @@ const create = async (req, res) => {
   } catch (error) {
     console.error("Checkout error:", error);
 
-    if (error.message === "INVALID_PIZZA") {
+    if (error.message === "INVALID_PRODUCT") {
       return res.status(400).json({
-        error: "One or more pizzas do not exist",
+        error: "One or more products do not exist",
       });
     }
 

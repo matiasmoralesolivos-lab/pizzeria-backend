@@ -8,9 +8,16 @@ const createOrder = async (userId, items) => {
   try {
     await client.query("BEGIN");
 
-    // 1. Consultar los precios reales desde Neon.
-    const pizzaIds = items.map((item) => item.id);
+    // 1. Separar los identificadores por tipo de producto.
+    const pizzaIds = items
+      .filter((item) => item.type === "pizza")
+      .map((item) => item.id);
 
+    const beverageIds = items
+      .filter((item) => item.type === "beverage")
+      .map((item) => item.id);
+
+    // 2. Consultar las pizzas en Neon.
     const { rows: pizzas } = await client.query(
       `SELECT id, name, price
        FROM pizzas
@@ -18,31 +25,48 @@ const createOrder = async (userId, items) => {
       [pizzaIds]
     );
 
-    // 2. Comprobar que todas las pizzas existen.
-    if (pizzas.length !== pizzaIds.length) {
-      throw new Error("INVALID_PIZZA");
+    // 3. Consultar las bebidas activas en Neon.
+    const { rows: beverages } = await client.query(
+      `SELECT id, name, price
+       FROM beverages
+       WHERE id = ANY($1::varchar[])
+       AND active = TRUE`,
+      [beverageIds]
+    );
+
+    // 4. Comprobar que todos los productos existen.
+    if (
+      pizzas.length !== pizzaIds.length ||
+      beverages.length !== beverageIds.length
+    ) {
+      throw new Error("INVALID_PRODUCT");
     }
 
-    // 3. Calcular el total utilizando precios de Neon.
+    // 5. Construir los productos con precios de Neon.
     const orderItems = items.map((item) => {
-      const pizza = pizzas.find(
-        (pizza) => pizza.id === item.id
+      const productList =
+        item.type === "pizza" ? pizzas : beverages;
+
+      const product = productList.find(
+        (product) => product.id === item.id
       );
 
       return {
-        id: pizza.id,
-        name: pizza.name,
-        price: pizza.price,
+        id: product.id,
+        type: item.type,
+        name: product.name,
+        price: product.price,
         quantity: item.quantity,
       };
     });
 
+    // 6. Calcular el total.
     const total = orderItems.reduce(
       (sum, item) => sum + item.price * item.quantity,
       0
     );
 
-    // 4. Crear el pedido.
+    // 7. Crear el pedido.
     const orderId = nanoid();
 
     await client.query(
@@ -51,15 +75,22 @@ const createOrder = async (userId, items) => {
       [orderId, userId, total]
     );
 
-    // 5. Guardar los productos del pedido.
+    // 8. Guardar pizzas y bebidas.
     for (const item of orderItems) {
+      const pizzaId =
+        item.type === "pizza" ? item.id : null;
+
+      const beverageId =
+        item.type === "beverage" ? item.id : null;
+
       await client.query(
         `INSERT INTO order_items
-         (order_id, pizza_id, pizza_name, unit_price, quantity)
-         VALUES ($1, $2, $3, $4, $5)`,
+         (order_id, pizza_id, beverage_id, pizza_name, unit_price, quantity)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
         [
           orderId,
-          item.id,
+          pizzaId,
+          beverageId,
           item.name,
           item.price,
           item.quantity,
@@ -69,7 +100,11 @@ const createOrder = async (userId, items) => {
 
     await client.query("COMMIT");
 
-    return { id: orderId, total, items: orderItems };
+    return {
+      id: orderId,
+      total,
+      items: orderItems,
+    };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
